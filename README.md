@@ -79,7 +79,7 @@ existing boot image. Always keep a stock boot backup the first time you flash.
 - Ubuntu 24.04 (or comparable) x86_64 host
 - `clang-19`, `lld-19`, `llvm-19`, `libclang-19-dev`
 - `rustc` **1.82.0** (with `rust-src`), `cargo`, `bindgen-cli` **0.69.5**
-- `make`, `bc`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `cpio`, `kmod`, `dwarves`, `lz4`, `zstd`, `zip`, `unzip`, `rsync`
+- `make`, `bc`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `libdw-dev`, `cpio`, `kmod`, `dwarves`, `lz4`, `zstd`, `zip`, `unzip`, `rsync`
 
 ### Build commands
 

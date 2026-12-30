@@ -74,7 +74,7 @@ AnyKernel3 zip；`rakkashin/repack_boot.py` 是上游用于刷新现有 boot 镜
 - Ubuntu 24.04（或相近版本）x86_64 主机
 - `clang-19`、`lld-19`、`llvm-19`、`libclang-19-dev`
 - `rustc` **1.82.0**（含 `rust-src`）、`cargo`、`bindgen-cli` **0.69.5**
-- `make`、`bc`、`bison`、`flex`、`libssl-dev`、`libelf-dev`、`cpio`、`kmod`、`dwarves`、`lz4`、`zstd`、`zip`、`unzip`、`rsync`
+- `make`、`bc`、`bison`、`flex`、`libssl-dev`、`libelf-dev`、`libdw-dev`、`cpio`、`kmod`、`dwarves`、`lz4`、`zstd`、`zip`、`unzip`、`rsync`
 
 ### 构建命令
 

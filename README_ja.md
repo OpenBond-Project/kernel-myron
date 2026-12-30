@@ -81,7 +81,7 @@ AnyKernel3 zip のパッケージ手順があります。`rakkashin/repack_boot.
 - Ubuntu 24.04（または同等）の x86_64 ホスト
 - `clang-19`、`lld-19`、`llvm-19`、`libclang-19-dev`
 - `rustc` **1.82.0**（`rust-src` を含む）、`cargo`、`bindgen-cli` **0.69.5**
-- `make`、`bc`、`bison`、`flex`、`libssl-dev`、`libelf-dev`、`cpio`、`kmod`、`dwarves`、`lz4`、`zstd`、`zip`、`unzip`、`rsync`
+- `make`、`bc`、`bison`、`flex`、`libssl-dev`、`libelf-dev`、`libdw-dev`、`cpio`、`kmod`、`dwarves`、`lz4`、`zstd`、`zip`、`unzip`、`rsync`
 
 ### ビルドコマンド
 
