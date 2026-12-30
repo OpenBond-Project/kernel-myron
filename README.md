@@ -92,6 +92,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTC="$HOME/.cargo/bin/rustc" BINDGEN="$HOME/.cargo/bin/bindgen" \
        CARGO="$HOME/.cargo/bin/cargo" RUSTDOC="$HOME/.cargo/bin/rustdoc"
 
+mkdir -p "$KOUT"
 cp rakkashin/rakkashin.config "$KOUT/.config"
 make -C "$KSRC" O="$KOUT" ARCH=arm64 LLVM=-19 LLVM_IAS=1 olddefconfig
 make -C "$KSRC" O="$KOUT" ARCH=arm64 LLVM=-19 LLVM_IAS=1 -j"$(nproc)" \
