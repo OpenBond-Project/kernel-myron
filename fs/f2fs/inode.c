@@ -651,6 +651,19 @@ make_now:
 		goto bad_inode;
 	}
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	if (S_ISREG(inode->i_mode)) {
+		struct f2fs_vip_manager *vip = &NM_I(sbi)->vip;
+
+		if (vip->enabled && vip->count) {
+			bool found = false;
+
+			f2fs_vip_bsearch(sbi, inode->i_ino, &found);
+			if (found)
+				set_inode_flag(inode, FI_VIP_FILE);
+		}
+	}
+#endif
 	unlock_new_inode(inode);
 	trace_f2fs_iget(inode);
 	return inode;

@@ -13,6 +13,7 @@
 #include <linux/kfence.h>
 #include <linux/signal.h>
 #include <linux/mm.h>
+#include <linux/vmalloc.h>
 #include <linux/hardirq.h>
 #include <linux/init.h>
 #include <linux/kasan.h>
@@ -20,6 +21,7 @@
 #include <linux/uaccess.h>
 #include <linux/page-flags.h>
 #include <linux/sched/signal.h>
+#include <linux/sched/task_stack.h>
 #include <linux/sched/debug.h>
 #include <linux/highmem.h>
 #include <linux/perf_event.h>
@@ -782,6 +784,16 @@ static int __kprobes do_translation_fault(unsigned long far,
 
 	if (is_ttbr0_addr(addr))
 		return do_page_fault(far, esr, regs);
+
+	if (!user_mode(regs)) {
+		struct task_struct *tsk = current;
+		unsigned long stack = (unsigned long)tsk->stack;
+
+		if (stack && addr >= stack && addr < stack + THREAD_SIZE) {
+			if (!vmap_stack_alloc_page_atomic(tsk, addr))
+				return 0;
+		}
+	}
 
 	do_bad_area(far, esr, regs);
 	return 0;

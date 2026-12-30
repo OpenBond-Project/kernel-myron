@@ -25,6 +25,8 @@
 #include <linux/part_stat.h>
 #include <linux/rw_hint.h>
 #include <linux/suspend.h>
+#include <linux/ratelimit.h>
+#include <linux/stacktrace.h>
 #include <crypto/hash.h>
 
 #include <linux/fscrypt.h>
@@ -93,13 +95,39 @@ extern const char *f2fs_fault_name[FAULT_MAX];
 #endif
 
 enum {
+	REPORT_FAULT_BUG_ON,
 	REPORT_FAULT_NEED_FSCK,
+	REPORT_FAULT_PAGE_EIO,
 	REPORT_FAULT_STOP_CP,
+	REPORT_FAULT_OTHER,
 	REPORT_FAULT_MAX,
 };
 
-void f2fs_fault_report(struct super_block *sb, unsigned int err_code,
-			const char *func, unsigned int data);
+#ifdef CONFIG_F2FS_FAULT_REPORT
+extern u8 fault_report_enable;
+
+void f2fs_fault_report(unsigned int err_code, const char *func,
+		       unsigned int key_value, unsigned long *entries,
+		       unsigned int nr_entries);
+
+#define f2fs_report_fault(err_code, key_value) do {			\
+	if (fault_report_enable == 1) {					\
+		unsigned long entries[10];				\
+		int nr_entries;						\
+		static DEFINE_RATELIMIT_STATE(_rs,			\
+				DEFAULT_RATELIMIT_INTERVAL,		\
+				DEFAULT_RATELIMIT_BURST);		\
+		memset(entries, 0, sizeof(entries));			\
+		nr_entries = stack_trace_save(entries,			\
+				ARRAY_SIZE(entries), 2);		\
+		if (__ratelimit(&_rs))					\
+			f2fs_fault_report((err_code), __func__,		\
+					(key_value), entries, nr_entries); \
+	}								\
+} while (0)
+#else
+#define f2fs_report_fault(err_code, key_value) do { } while (0)
+#endif
 
 /*
  * For mount options
@@ -867,6 +895,7 @@ enum {
 	FI_ATOMIC_REPLACE,	/* indicate atomic replace */
 	FI_OPENED_FILE,		/* indicate file has been opened */
 	FI_DONATE_FINISHED,	/* indicate page donation of file has been finished */
+	FI_VIP_FILE,		/* Xiaomi VIP file with prioritized read I/O */
 	FI_MAX,			/* max flag, never be used */
 };
 
@@ -940,6 +969,9 @@ struct f2fs_inode_info {
 
 	unsigned int atomic_write_cnt;
 	loff_t original_i_size;		/* original i_size before atomic write */
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	atomic_t task_flag;			/* hybrid task classification */
+#endif
 
 	ANDROID_OEM_DATA_ARRAY(1, 2);
 };
@@ -995,6 +1027,31 @@ enum nat_state {
 	MAX_NAT_STATE,
 };
 
+/* Xiaomi F2FS VIP file support */
+struct vip_inode_sorted {
+	nid_t ino;
+	unsigned int unsorted_idx;
+};
+struct vip_inode_unsorted {
+	nid_t ino;
+};
+struct f2fs_vip_manager {
+	struct vip_inode_sorted *sorted;
+	struct vip_inode_unsorted *unsorted;
+	unsigned int count;
+	unsigned int capacity;
+	unsigned int unsorted_buf_size;
+	unsigned int unsorted_head;
+	unsigned int unsorted_tail;
+	spinlock_t lock;
+	unsigned int enabled;
+};
+int f2fs_vip_init(struct f2fs_sb_info *sbi);
+void f2fs_vip_destroy(struct f2fs_sb_info *sbi);
+int f2fs_vip_bsearch(struct f2fs_sb_info *sbi, nid_t ino, bool *found);
+int f2fs_vip_insert(struct f2fs_sb_info *sbi, nid_t ino);
+int f2fs_vip_remove(struct f2fs_sb_info *sbi, nid_t ino);
+
 struct f2fs_nm_info {
 	block_t nat_blkaddr;		/* base disk address of NAT */
 	nid_t max_nid;			/* maximum possible node ids */
@@ -1035,6 +1092,7 @@ struct f2fs_nm_info {
 	char *nat_bitmap_mir;		/* NAT bitmap mirror */
 #endif
 	int bitmap_size;		/* bitmap size */
+	struct f2fs_vip_manager vip;	/* Xiaomi VIP file manager */
 };
 
 /*
@@ -1657,6 +1715,33 @@ struct decompress_io_ctx {
 #define MAX_COMPRESS_LOG_SIZE		8
 #define MAX_COMPRESS_WINDOW_SIZE(log_size)	((PAGE_SIZE) << (log_size))
 
+struct f2fs_die_info {
+	block_t start;
+	unsigned int start_segno;
+	unsigned int start_secno;
+	unsigned int len;
+	unsigned int free;
+	unsigned int free_segs;
+	unsigned int dirty_segs;
+	unsigned int gc_selected_count;
+	uint64_t gc_count;
+	atomic64_t wbt;
+	atomic64_t rbt;
+	atomic64_t dbt;
+	unsigned int gc_type_count[2];
+};
+
+struct f2fs_hybrid_info {
+	struct f2fs_die_info main;
+	struct f2fs_die_info ext;
+	unsigned int free_ratio;
+	unsigned int gc_threshold;
+	uint64_t large_file_threshold;
+	unsigned int main_new_seg_ratio;
+	unsigned int ext_new_seg_ratio;
+	unsigned int gc_alloc_mode[6];
+};
+
 struct f2fs_sb_info {
 	struct super_block *sb;			/* pointer to VFS super block */
 	struct proc_dir_entry *s_proc;		/* proc entry */
@@ -1954,6 +2039,10 @@ struct f2fs_sb_info {
 	spinlock_t iostat_lat_lock;
 	struct iostat_lat_info *iostat_io_lat;
 #endif
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	struct f2fs_hybrid_info hi;
+	unsigned int hybrid_enabled;
+#endif
 };
 
 /* Definitions to access f2fs_sb_info */
@@ -2212,7 +2301,7 @@ static inline void __set_sbi_flag(struct f2fs_sb_info *sbi, unsigned int type)
 do {							\
 	__set_sbi_flag(sbi, type);			\
 	if ((type) == SBI_NEED_FSCK)			\
-		f2fs_fault_report(sbi->sb, REPORT_FAULT_NEED_FSCK, __func__, __LINE__);	\
+		f2fs_report_fault(REPORT_FAULT_NEED_FSCK, __LINE__); \
 } while (0)
 
 static inline void clear_sbi_flag(struct f2fs_sb_info *sbi, unsigned int type)
@@ -4974,6 +5063,8 @@ static inline void f2fs_handle_page_eio(struct f2fs_sb_info *sbi,
 {
 	pgoff_t ofs = folio->index;
 
+	f2fs_report_fault(REPORT_FAULT_PAGE_EIO, type);
+
 	if (unlikely(f2fs_cp_error(sbi)))
 		return;
 
@@ -5067,5 +5158,18 @@ static inline void f2fs_set_lookup_mode(struct f2fs_sb_info *sbi,
 
 #define EFSBADCRC	EBADMSG		/* Bad CRC detected */
 #define EFSCORRUPTED	EUCLEAN		/* Filesystem is corrupted */
+
+
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+bool f2fs_hw_support_hybrid(struct f2fs_sb_info *sbi);
+void f2fs_hw_hybrid_get_avail(struct f2fs_sb_info *sbi,
+			      unsigned int *main_avail,
+			      unsigned int *ext_avail);
+int f2fs_disable_hybrid(struct f2fs_sb_info *sbi);
+int f2fs_init_hybrid(struct f2fs_sb_info *sbi);
+void f2fs_inode_set_task_flag(struct f2fs_sb_info *sbi, struct inode *inode);
+void f2fs_update_die_usage(struct f2fs_sb_info *sbi, int ops,
+			   unsigned int start_blkaddr, unsigned int nr_blks);
+#endif
 
 #endif /* _LINUX_F2FS_H */

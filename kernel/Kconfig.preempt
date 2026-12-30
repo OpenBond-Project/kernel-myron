@@ -159,3 +159,18 @@ config SCHED_CLASS_EXT
 	  For more information:
 	    Documentation/scheduler/sched-ext.rst
 	    https://github.com/sched-ext/scx
+
+config MI_SCHED_EXT
+	bool "Xiaomi sched_ext extensions"
+	depends on SCHED_CLASS_EXT
+	default y
+	help
+	  Xiaomi sched_ext helper APIs: ops registration, dispatch zones,
+	  CPU mask management, core_ctl policy and task property parsing.
+
+config MI_SCX_PERFETTO_TRACK
+	bool "Xiaomi sched_ext perfetto tracking"
+	depends on SCHED_CLASS_EXT
+	default y
+	help
+	  Perfetto trace state reporting for Xiaomi sched_ext operations.

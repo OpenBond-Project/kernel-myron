@@ -116,4 +116,8 @@ static inline int kstack_end(void *addr)
 }
 #endif
 
+int vmap_stack_alloc_page_atomic(struct task_struct *tsk, unsigned long addr);
+void vmap_stack_check_page_pool(int cpu);
+unsigned long vmap_stack_not_used(struct task_struct *tsk);
+
 #endif /* _LINUX_SCHED_TASK_STACK_H */

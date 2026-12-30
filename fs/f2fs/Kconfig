@@ -151,3 +151,28 @@ config F2FS_UNFAIR_RWSEM
 	help
 	  Use unfair rw_semaphore, if system configured IO priority by block
 	  cgroup.
+
+config F2FS_VIP_FILE
+	bool "F2FS VIP file I/O priority support"
+	depends on F2FS_FS
+	default y
+	help
+	  Xiaomi VIP file list: mark user-selected files as VIP and
+	  prioritize their read I/O using the RT ioprio class.
+
+config F2FS_FAULT_REPORT
+	bool "F2FS fault health reporting"
+	depends on F2FS_FS
+	default y
+	help
+	  Report F2FS filesystem faults (NEED_FSCK, PAGE_EIO, STOP_CP, OTHER)
+	  through the android_vh_health_report vendor hook with stack trace
+	  and ratelimiting, controlled by /sys/fs/f2fs/<dev>/fault_report_enable.
+
+config F2FS_FS_HYBRID_UFS
+	bool "F2FS Xiaomi hybrid UFS support"
+	depends on F2FS_FS
+	default y
+	help
+	  Xiaomi hybrid UFS support for F2FS: mount option hybrid=%u,
+	  main/ext die information and sysfs tuning attributes.

@@ -110,12 +110,12 @@
 #define SELINUX_INODE_INIT_XATTRS 1
 
 struct selinux_state selinux_state;
-#ifdef CONFIG_KSU_SUSFS
+#if 0 /* Route1: disabled SUSFS selinux_hide static hook; BakaSU selinux_hide_auto handles it */
 extern struct selinux_policy *backup_sepolicy;
 extern bool ksu_selinux_hide_running __read_mostly;
 extern int security_context_to_sid_with_policy(struct selinux_policy *policy, const char *scontext, u32 scontext_len,
                                                u32 *sid, u32 def_sid, gfp_t gfp_flags);
-#endif // #ifdef CONFIG_KSU_SUSFS
+#endif // #if 0 /* Route1: disabled SUSFS selinux_hide static hook; BakaSU selinux_hide_auto handles it */
 
 /*
  * ANDROID: selinux_state is part of the KMI, and backporting capabilities into
@@ -6627,7 +6627,7 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
 	return -EINVAL;
 }
 
-#ifdef CONFIG_KSU_SUSFS
+#if 0 /* Route1: disabled SUSFS selinux_hide static hook; BakaSU selinux_hide_auto handles it */
 static int my_setprocattr(const char *name, void *value, size_t size)
 {
 	u32 mysid = current_sid(), sid = 0;
@@ -6660,7 +6660,7 @@ static int my_setprocattr(const char *name, void *value, size_t size)
 
 	return selinux_setprocattr(name, value, size);
 }
-#endif // #ifdef CONFIG_KSU_SUSFS
+#endif // #if 0 /* Route1: disabled SUSFS selinux_hide static hook; BakaSU selinux_hide_auto handles it */
 
 static int selinux_ismaclabel(const char *name)
 {
@@ -7292,11 +7292,11 @@ static struct security_hook_list selinux_hooks[] __ro_after_init = {
 	LSM_HOOK_INIT(getselfattr, selinux_getselfattr),
 	LSM_HOOK_INIT(setselfattr, selinux_setselfattr),
 	LSM_HOOK_INIT(getprocattr, selinux_getprocattr),
-#ifdef CONFIG_KSU_SUSFS
+#if 0 /* Route1: disabled SUSFS selinux_hide static hook; BakaSU selinux_hide_auto handles it */
 	LSM_HOOK_INIT(setprocattr, my_setprocattr),
 #else
 	LSM_HOOK_INIT(setprocattr, selinux_setprocattr),
-#endif // #ifdef CONFIG_KSU_SUSFS
+#endif // #if 0 /* Route1: disabled SUSFS selinux_hide static hook; BakaSU selinux_hide_auto handles it */
 
 	LSM_HOOK_INIT(ismaclabel, selinux_ismaclabel),
 	LSM_HOOK_INIT(secctx_to_secid, selinux_secctx_to_secid),

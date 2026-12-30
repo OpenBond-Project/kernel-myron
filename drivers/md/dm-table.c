@@ -1836,6 +1836,13 @@ static int device_not_discard_capable(struct dm_target *ti, struct dm_dev *dev,
 	return !bdev_max_discard_sectors(dev->bdev);
 }
 
+int device_hybrid_capable(struct dm_target *ti, struct dm_dev *dev,
+			  sector_t start, sector_t len, void *data)
+{
+	return dev && dev->bdev &&
+	       blk_queue_hybrid_capable(bdev_get_queue(dev->bdev));
+}
+
 static bool dm_table_supports_discards(struct dm_table *t)
 {
 	for (unsigned int i = 0; i < t->num_targets; i++) {

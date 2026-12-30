@@ -232,3 +232,10 @@ config BLK_MQ_STACKING
 source "block/Kconfig.iosched"
 
 endif # BLOCK
+
+config BLOCK_HYBRID_UFS
+	bool "Xiaomi UFS hybrid block layer support"
+	default y
+	help
+	  Enable the block-layer queue extension object and disk query
+	  helpers used by the Xiaomi hybrid UFS storage stack.

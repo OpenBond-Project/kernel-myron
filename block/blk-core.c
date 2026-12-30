@@ -398,6 +398,30 @@ static void blk_timeout_work(struct work_struct *work)
 {
 }
 
+struct queue_xiaomi_extra_limit *blk_alloc_queue_xiaomi_extra_limit(void)
+{
+	struct queue_xiaomi_extra_limit *limit;
+
+	limit = kzalloc(sizeof(*limit), GFP_KERNEL);
+	if (!limit)
+		return NULL;
+	limit->sfi_limit = kzalloc(sizeof(*limit->sfi_limit), GFP_KERNEL);
+	if (!limit->sfi_limit) {
+		kfree(limit);
+		return NULL;
+	}
+	return limit;
+}
+
+long __blkdev_query_disk(struct block_device *bdev, unsigned int cmd,
+			 unsigned long arg)
+{
+	if (!bdev || !bdev->bd_disk || !bdev->bd_disk->fops ||
+	    !bdev->bd_disk->fops->ioctl)
+		return -ENOTTY;
+	return bdev->bd_disk->fops->ioctl(bdev, (blk_mode_t)0, cmd, arg);
+}
+
 struct request_queue *blk_alloc_queue(struct queue_limits *lim, int node_id)
 {
 	struct request_queue *q;
@@ -457,6 +481,7 @@ struct request_queue *blk_alloc_queue(struct queue_limits *lim, int node_id)
 				PERCPU_REF_INIT_ATOMIC, GFP_KERNEL);
 	if (error)
 		goto fail_stats;
+	q->android_oem_data1 = (u64)(unsigned long)blk_alloc_queue_xiaomi_extra_limit();
 	lockdep_register_key(&q->io_lock_cls_key);
 	lockdep_register_key(&q->q_lock_cls_key);
 	lockdep_init_map(&q->io_lockdep_map, "&q->q_usage_counter(io)",

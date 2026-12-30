@@ -1214,6 +1214,9 @@ NM_INFO_RW_ATTR(max_roll_forward_node_blocks, max_rf_node_blocks);
 NM_INFO_GENERAL_RW_ATTR(ram_thresh);
 NM_INFO_GENERAL_RW_ATTR(ra_nid_pages);
 NM_INFO_GENERAL_RW_ATTR(dirty_nats_ratio);
+#ifdef CONFIG_F2FS_VIP_FILE
+NM_INFO_RW_ATTR(vip_file_enable, vip.enabled);
+#endif
 
 /* F2FS_SBI ATTR */
 F2FS_RW_ATTR(F2FS_SBI, f2fs_super_block, extension_list, extension_list);
@@ -1299,6 +1302,68 @@ ATGC_INFO_RW_ATTR(atgc_candidate_ratio, candidate_ratio);
 ATGC_INFO_RW_ATTR(atgc_candidate_count, max_candidate_count);
 ATGC_INFO_RW_ATTR(atgc_age_weight, age_weight);
 ATGC_INFO_RW_ATTR(atgc_age_threshold, age_threshold);
+
+#ifdef CONFIG_F2FS_FAULT_REPORT
+static ssize_t fault_report_enable_show(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", fault_report_enable);
+}
+
+static ssize_t fault_report_enable_store(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, const char *buf, size_t len)
+{
+	unsigned int val;
+	int ret;
+
+	ret = kstrtouint(skip_spaces(buf), 0, &val);
+	if (ret)
+		return ret;
+	if (val > 1)
+		return -EINVAL;
+	fault_report_enable = val;
+	return len;
+}
+
+static struct f2fs_attr f2fs_attr_fault_report_enable =
+	__ATTR(fault_report_enable, 0644, fault_report_enable_show,
+	       fault_report_enable_store);
+#endif
+
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+static ssize_t f2fs_hybrid_die_info_show(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, char *buf)
+{
+	struct f2fs_hybrid_info *hi = &sbi->hi;
+	int len;
+
+	len = sysfs_emit(buf, "type\tstart\tstart_segno\tstart_secno\tlen\tfree\tfree_segs\tdirty_segs\tgc_count\twbt\trbt\n");
+	len += sysfs_emit_at(buf, len,
+		"MAIN\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%llu\t%lld\t%lld\n",
+		hi->main.start, hi->main.start_segno, hi->main.start_secno,
+		hi->main.len, hi->main.free, hi->main.free_segs,
+		hi->main.dirty_segs, (unsigned long long)hi->main.gc_count,
+		(long long)atomic64_read(&hi->main.wbt),
+		(long long)atomic64_read(&hi->main.rbt));
+	len += sysfs_emit_at(buf, len,
+		"EXT\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%llu\t%lld\t%lld\n",
+		hi->ext.start, hi->ext.start_segno, hi->ext.start_secno,
+		hi->ext.len, hi->ext.free, hi->ext.free_segs,
+		hi->ext.dirty_segs, (unsigned long long)hi->ext.gc_count,
+		(long long)atomic64_read(&hi->ext.wbt),
+		(long long)atomic64_read(&hi->ext.rbt));
+	return len;
+}
+
+F2FS_SBI_RW_ATTR(hybrid_free_ratio, hi.free_ratio);
+F2FS_SBI_RW_ATTR(hybrid_gc_threshold, hi.gc_threshold);
+F2FS_RW_ATTR(F2FS_SBI, f2fs_sb_info, hybrid_large_file_threshold,
+	     hi.large_file_threshold);
+F2FS_SBI_RW_ATTR(hybrid_main_new_seg_ratio, hi.main_new_seg_ratio);
+F2FS_SBI_RW_ATTR(hybrid_ext_new_seg_ratio, hi.ext_new_seg_ratio);
+static struct f2fs_attr f2fs_attr_hybrid_die_info =
+	__ATTR(hybrid_die_info, 0444, f2fs_hybrid_die_info_show, NULL);
+#endif
 
 F2FS_GENERAL_RO_ATTR(dirty_segments);
 F2FS_GENERAL_RO_ATTR(free_segments);
@@ -1396,6 +1461,9 @@ static struct attribute *f2fs_attrs[] = {
 	ATTR_LIST(ram_thresh),
 	ATTR_LIST(ra_nid_pages),
 	ATTR_LIST(dirty_nats_ratio),
+#ifdef CONFIG_F2FS_VIP_FILE
+	ATTR_LIST(vip_file_enable),
+#endif
 	ATTR_LIST(max_roll_forward_node_blocks),
 	ATTR_LIST(cp_interval),
 	ATTR_LIST(idle_interval),
@@ -1424,6 +1492,17 @@ static struct attribute *f2fs_attrs[] = {
 	ATTR_LIST(unusable),
 	ATTR_LIST(lifetime_write_kbytes),
 	ATTR_LIST(features),
+#ifdef CONFIG_F2FS_FAULT_REPORT
+	ATTR_LIST(fault_report_enable),
+#endif
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	ATTR_LIST(hybrid_free_ratio),
+	ATTR_LIST(hybrid_gc_threshold),
+	ATTR_LIST(hybrid_large_file_threshold),
+	ATTR_LIST(hybrid_main_new_seg_ratio),
+	ATTR_LIST(hybrid_ext_new_seg_ratio),
+	ATTR_LIST(hybrid_die_info),
+#endif
 	ATTR_LIST(reserved_blocks),
 	ATTR_LIST(current_reserved_blocks),
 	ATTR_LIST(encoding),

@@ -240,4 +240,14 @@ void susfs_start_sdcard_monitor_fn(void);
 /* susfs_init */
 void susfs_init(void);
 
+#ifdef CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
+extern void susfs_parse_priority_app_strings(void);
+#endif
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+extern void susfs_parse_sus_path_app_strings(void);
+#endif
+void susfs_set_sus_path_uid_filter(void __user **user_info);
+void susfs_set_priority_uid_filter(void __user **user_info);
+int susfs_add_sus_type(const char *secctx, u32 type_value);
+int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed);
 #endif

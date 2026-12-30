@@ -201,6 +201,7 @@ enum {
 	Opt_nat_bits,
 	Opt_lookup_mode,
 	Opt_resizable_tail_secno,
+	Opt_hybrid,
 	Opt_err,
 };
 
@@ -284,6 +285,7 @@ static match_table_t f2fs_tokens = {
 	{Opt_nat_bits, "nat_bits"},
 	{Opt_lookup_mode, "lookup_mode=%s"},
 	{Opt_resizable_tail_secno, "resizable_tail_secno=%u"},
+	{Opt_hybrid, "hybrid=%u"},
 	{Opt_err, NULL},
 };
 
@@ -1289,6 +1291,29 @@ static int parse_options(struct f2fs_sb_info *sbi, char *options, bool is_remoun
 		case Opt_atgc:
 			set_opt(sbi, ATGC);
 			break;
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+		case Opt_hybrid:
+			if (args->from && match_int(args, &arg))
+				return -EINVAL;
+			if (is_remount) {
+				if (sbi->hybrid_enabled != (unsigned int)arg) {
+					f2fs_warn(sbi, "changing hybrid option is not allowed during remount");
+					return -EINVAL;
+				}
+				break;
+			}
+			if (arg > 1)
+				return -EINVAL;
+			if (arg && !f2fs_hw_support_hybrid(sbi)) {
+				f2fs_warn(sbi, "device does not support hybrid");
+				break;
+			}
+			sbi->hybrid_enabled = arg;
+			break;
+#else
+		case Opt_hybrid:
+			break;
+#endif
 		case Opt_gc_merge:
 			set_opt(sbi, GC_MERGE);
 			break;
@@ -1513,6 +1538,7 @@ static struct inode *f2fs_alloc_inode(struct super_block *sb)
 	atomic_set(&fi->i_compr_blocks, 0);
 	atomic_set(&fi->open_count, 0);
 	atomic_set(&fi->writeback, 0);
+	atomic_set(&fi->task_flag, 0);
 	init_f2fs_rwsem(&fi->i_sem);
 	spin_lock_init(&fi->i_size_lock);
 	INIT_LIST_HEAD(&fi->dirty_list);
@@ -2129,6 +2155,10 @@ static int f2fs_show_options(struct seq_file *seq, struct dentry *root)
 	} else {
 		seq_puts(seq, ",nodiscard");
 	}
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	if (sbi->hybrid_enabled)
+		seq_printf(seq, ",hybrid=%u", sbi->hybrid_enabled);
+#endif
 #ifdef CONFIG_F2FS_FS_XATTR
 	if (test_opt(sbi, XATTR_USER))
 		seq_puts(seq, ",user_xattr");
@@ -2410,6 +2440,7 @@ static int f2fs_disable_checkpoint(struct f2fs_sb_info *sbi)
 
 	unusable = f2fs_get_unusable_blocks(sbi);
 	if (f2fs_disable_cp_again(sbi, unusable)) {
+		f2fs_report_fault(REPORT_FAULT_OTHER, __LINE__);
 		err = -EAGAIN;
 		goto restore_flag;
 	}
@@ -4622,6 +4653,9 @@ static int f2fs_scan_devices(struct f2fs_sb_info *sbi)
 			  FDEV(i).total_segments,
 			  FDEV(i).start_blk, FDEV(i).end_blk);
 	}
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	f2fs_init_hybrid(sbi);
+#endif
 	return 0;
 }
 

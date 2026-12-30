@@ -12,6 +12,7 @@
 #include <linux/writeback.h>
 #include <linux/pagevec.h>
 #include <linux/blkdev.h>
+#include <linux/ioprio.h>
 #include <linux/bio.h>
 #include <linux/blk-crypto.h>
 #include <linux/swap.h>
@@ -1157,6 +1158,15 @@ static struct bio *f2fs_grab_read_bio(struct inode *inode, block_t blkaddr,
 		bio->bi_private = ctx;
 	}
 	iostat_alloc_and_bind_ctx(sbi, bio, ctx);
+
+#ifdef CONFIG_F2FS_VIP_FILE
+	if (is_inode_flag_set(inode, FI_VIP_FILE)) {
+		struct f2fs_vip_manager *vip = &NM_I(sbi)->vip;
+
+		if (vip->enabled && vip->sorted && vip->unsorted)
+			bio->bi_ioprio = IOPRIO_PRIO_VALUE(IOPRIO_CLASS_RT, 0);
+	}
+#endif
 
 	return bio;
 }

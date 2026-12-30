@@ -4,7 +4,7 @@
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=Rakkashin Kernel v3.2 for myron (POCO F8 Ultra / Redmi K90 Pro Max) | GKI 6.12.113 | KernelSU-Next v3.4.2 | by Rakkashin Goubata
+kernel.string=OpenBond Kernel for myron (POCO F8 Ultra / Redmi K90 Pro Max) | GKI 6.12.113 | BakaSU 1.0.0 | based on Rakkashin Kernel by Rakkashin Goubata
 do.devicecheck=1
 do.modules=0
 do.systemless=0

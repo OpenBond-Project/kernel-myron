@@ -2534,3 +2534,20 @@ source "drivers/acpi/Kconfig"
 
 source "arch/arm64/kvm/Kconfig"
 
+
+config XIAOMI_ALLOC_STACK_PAGE
+	bool "Xiaomi per-CPU vmap stack page pool"
+	depends on VMAP_STACK
+	default y
+	help
+	  Keep a small per-CPU pool of order-0 pages used to satisfy lazy
+	  vmap stack translation faults without touching the buddy allocator
+	  in the fault path; refill opportunistically from __schedule().
+
+config XIAOMI_VMAP_ALLOC_PAGE
+	bool "Xiaomi lazy vmap stack page allocation"
+	depends on VMAP_STACK
+	default y
+	help
+	  Reserve vmap stack areas sparsely and map stack pages lazily on
+	  translation fault through vmap_stack_alloc_page_atomic().

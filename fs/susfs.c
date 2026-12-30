@@ -1536,3 +1536,13 @@ void susfs_init(void) {\
 /* No module exit is needed becuase it should never be a loadable kernel module */
 //void __init susfs_exit(void)
 
+
+/* Compatibility stubs for BakaSU KSU-side app-string refresh calls (legacy SUSFS kernel code). */
+void susfs_parse_priority_app_strings(void) { }
+void susfs_parse_sus_path_app_strings(void) { }
+
+/* Legacy SUSFS compatibility stubs for newer BakaSU supercall/AVC features. */
+void susfs_set_sus_path_uid_filter(void __user **user_info) { }
+void susfs_set_priority_uid_filter(void __user **user_info) { }
+int susfs_add_sus_type(const char *secctx, u32 type_value) { return 0; }
+int susfs_add_sus_avd_allowed_by_type(u32 s_type, u32 t_type, u32 c_type, u32 orig_avd_allowed) { return 0; }

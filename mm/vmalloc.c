@@ -730,6 +730,99 @@ void vm_area_unmap_pages(struct vm_struct *area, unsigned long start,
 	vunmap_range(start, end);
 }
 
+unsigned int __vm_area_get_allcated_pages(struct vm_struct *area)
+{
+	unsigned int i, nr = 0;
+
+	if (!area)
+		return 0;
+	for (i = 0; i < area->nr_pages; i++) {
+		if (area->pages[i])
+			nr++;
+	}
+	return nr;
+}
+
+int vmalloc_map_page_atomic(struct vm_struct *area, unsigned int index,
+			    struct page *page)
+{
+	unsigned long addr;
+	pgd_t *pgd;
+	p4d_t *p4d;
+	pud_t *pud;
+	pmd_t *pmd;
+	pte_t *pte;
+
+	if (WARN_ON_ONCE(!area || !page))
+		return -EINVAL;
+	if (index >= area->nr_pages)
+		return -EINVAL;
+	if (area->pages[index])
+		return -EEXIST;
+
+	addr = (unsigned long)area->addr + ((unsigned long)index << PAGE_SHIFT);
+	if (!is_vmalloc_addr((void *)addr))
+		return -EINVAL;
+
+	pgd = pgd_offset_k(addr);
+	if (pgd_none(*pgd) || pgd_bad(*pgd))
+		return -EFAULT;
+	p4d = p4d_offset(pgd, addr);
+	if (p4d_none(*p4d))
+		return -EFAULT;
+	pud = pud_offset(p4d, addr);
+	if (pud_none(*pud) || pud_bad(*pud) || pud_leaf(*pud))
+		return -EFAULT;
+	pmd = pmd_offset(pud, addr);
+	if (pmd_none(*pmd) || pmd_bad(*pmd) || pmd_leaf(*pmd))
+		return -EFAULT;
+	pte = pte_offset_kernel(pmd, addr);
+	if (!pte_none(ptep_get(pte)))
+		return -EEXIST;
+
+	set_pte_at(&init_mm, addr, pte, mk_pte(page, PAGE_KERNEL));
+#ifdef CONFIG_ARM64
+	asm volatile("dsb ishst\n\tisb" ::: "memory");
+#endif
+	area->pages[index] = page;
+	return 0;
+}
+
+void vfree_vm_area(struct vm_struct *area)
+{
+	unsigned int i;
+
+	if (!area)
+		return;
+	for (i = 0; i < area->nr_pages; i++) {
+		if (area->pages[i])
+			break;
+	}
+	if (i < area->nr_pages) {
+		vfree((void *)((unsigned long)area->addr +
+			       ((unsigned long)i << PAGE_SHIFT)));
+	} else {
+		kvfree(area->pages);
+		free_vm_area(area);
+	}
+}
+
+void vfree_vm_area_atomic(struct vm_struct *area)
+{
+	unsigned int i;
+
+	if (!area)
+		return;
+	for (i = 0; i < area->nr_pages; i++) {
+		if (area->pages[i])
+			break;
+	}
+	if (WARN_ON_ONCE(i == area->nr_pages))
+		return;
+	vfree_atomic((void *)((unsigned long)area->addr +
+			       ((unsigned long)i << PAGE_SHIFT)));
+}
+
 int is_vmalloc_or_module_addr(const void *x)
 {
 	/*
@@ -3400,7 +3493,11 @@ void vfree(const void *addr)
 	for (i = 0; i < vm->nr_pages; i++) {
 		struct page *page = vm->pages[i];
 
-		BUG_ON(!page);
+		if (!page) {
+			if (vm->flags & VM_SPARSE)
+				continue;
+			BUG_ON(!page);
+		}
 		if (!(vm->flags & VM_MAP_PUT_PAGES))
 			mod_memcg_page_state(page, MEMCG_VMALLOC, -1);
 		/*
@@ -3410,7 +3507,7 @@ void vfree(const void *addr)
 		__free_page(page);
 		cond_resched();
 	}
-	if (!(vm->flags & VM_MAP_PUT_PAGES))
+	if (!(vm->flags & VM_MAP_PUT_PAGES) && !(vm->flags & VM_SPARSE))
 		atomic_long_sub(vm->nr_pages, &nr_vmalloc_pages);
 	kvfree(vm->pages);
 	kfree(vm);

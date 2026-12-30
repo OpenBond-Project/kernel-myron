@@ -4079,3 +4079,28 @@ int security_read_state_kernel(void **data, size_t *len)
 	}
 	return err;
 }
+
+
+/* Compatibility wrappers for legacy SUSFS selinuxfs hooks (BakaSU/old SUSFS mix).
+ * The legacy hooks pass a policy pointer; use the active policy APIs instead.
+ */
+int security_context_to_sid_with_policy(struct selinux_policy *policy,
+					const char *scontext, u32 scontext_len,
+					u32 *sid, u32 def_sid, gfp_t gfp_flags)
+{
+	return security_context_to_sid(scontext, scontext_len, sid, gfp_flags);
+}
+
+int security_sid_to_context_with_policy(struct selinux_policy *policy,
+					u32 sid, char **scontext,
+					u32 *scontext_len)
+{
+	return security_sid_to_context(sid, scontext, scontext_len);
+}
+
+void security_compute_av_user_with_policy(struct selinux_policy *policy,
+					  u32 ssid, u32 tsid, u16 tclass,
+					  struct av_decision *avd)
+{
+	security_compute_av_user(ssid, tsid, tclass, avd);
+}

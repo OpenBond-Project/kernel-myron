@@ -3375,6 +3375,10 @@ int f2fs_build_node_manager(struct f2fs_sb_info *sbi)
 	/* load free nid status from nat_bits table */
 	load_free_nid_bitmap(sbi);
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	f2fs_vip_init(sbi);
+#endif
+
 	return f2fs_build_free_nids(sbi, true, true);
 }
 
@@ -3453,6 +3457,7 @@ void f2fs_destroy_node_manager(struct f2fs_sb_info *sbi)
 #ifdef CONFIG_F2FS_CHECK_FS
 	kvfree(nm_i->nat_bitmap_mir);
 #endif
+	f2fs_vip_destroy(sbi);
 	sbi->nm_info = NULL;
 	kfree(nm_i);
 }

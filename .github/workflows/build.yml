@@ -1,0 +1,100 @@
+name: Build kernel
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: kernel-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex gcc libssl-dev libelf-dev cpio kmod \
+            dwarves lz4 zstd zip unzip rsync python3 xz-utils \
+            ca-certificates curl gnupg
+          # LLVM 19 is not in Ubuntu 24.04's default repositories.
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo gpg --dearmor -o /etc/apt/keyrings/llvm.gpg
+          echo "deb [signed-by=/etc/apt/keyrings/llvm.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-19 main" \
+            | sudo tee /etc/apt/sources.list.d/llvm-19.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang-19 lld-19 llvm-19 libclang-19-dev
+
+      - name: Setup Rust 1.82 and bindgen 0.69.5
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --no-modify-path --default-toolchain 1.82.0 --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" component add rust-src rustfmt
+          "$HOME/.cargo/bin/cargo" install bindgen-cli --version 0.69.5 --locked
+
+      - name: Build kernel
+        run: |
+          set -euo pipefail
+          source rakkashin/build-env.sh "$GITHUB_WORKSPACE/out"
+          export LLVM=-19 LLVM_IAS=1
+          export LIBCLANG_PATH=/usr/lib/llvm-19/lib
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export RUSTC="$HOME/.cargo/bin/rustc" \
+                 BINDGEN="$HOME/.cargo/bin/bindgen" \
+                 CARGO="$HOME/.cargo/bin/cargo" \
+                 RUSTDOC="$HOME/.cargo/bin/rustdoc"
+          cp rakkashin/rakkashin.config "$KOUT/.config"
+          make -C "$KSRC" O="$KOUT" ARCH=arm64 LLVM=-19 LLVM_IAS=1 olddefconfig
+          # Never drop Rust/ASHMEM: without /dev/ashmem Android's system_server bootloops.
+          grep -q '^CONFIG_RUST=y$' "$KOUT/.config"
+          grep -q '^CONFIG_ASHMEM=y$' "$KOUT/.config"
+          grep -q '^CONFIG_HYBRIDMOUNT=y$' "$KOUT/.config"
+          make -C "$KSRC" O="$KOUT" ARCH=arm64 LLVM=-19 LLVM_IAS=1 -j"$(nproc)" \
+            CLANG_AUTOFDO_PROFILE="$KSRC/gki/aarch64/afdo/kernel.afdo" Image
+
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp out/arch/arm64/boot/Image dist/Image
+          cp out/System.map dist/System.map
+          cp out/vmlinux.symvers dist/vmlinux.symvers
+          cp out/.config dist/config
+          cp rakkashin/rakkashin.config dist/myron_defconfig
+          (cd dist && sha256sum Image System.map vmlinux.symvers config myron_defconfig > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-myron-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

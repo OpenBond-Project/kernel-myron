@@ -29,6 +29,7 @@
 #include <linux/sched/cond_resched.h>
 #include <linux/sched/cputime.h>
 #include <linux/sched/debug.h>
+#include <linux/sched/task_stack.h>
 #include <linux/sched/hotplug.h>
 #include <linux/sched/init.h>
 #include <linux/sched/isolation.h>
@@ -7703,6 +7704,10 @@ static void __sched notrace __schedule(int sched_mode)
 
 	if (skip_schedule)
 		return;
+
+#ifdef CONFIG_XIAOMI_ALLOC_STACK_PAGE
+	vmap_stack_check_page_pool(cpu);
+#endif
 
 	if (sched_feat(HRTICK) || sched_feat(HRTICK_DL))
 		hrtick_clear(rq);

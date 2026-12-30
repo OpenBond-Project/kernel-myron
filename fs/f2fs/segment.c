@@ -1382,6 +1382,11 @@ static int __submit_discard_cmd(struct f2fs_sb_info *sbi,
 		/* sanity check on discard range */
 		__check_sit_bitmap(sbi, lstart, lstart + len);
 
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+		f2fs_update_die_usage(sbi, 2,
+			(unsigned int)SECTOR_TO_BLOCK(bio->bi_iter.bi_sector),
+			(unsigned int)(bio->bi_iter.bi_size >> F2FS_BLKSIZE_BITS));
+#endif
 		bio->bi_private = dc;
 		bio->bi_end_io = f2fs_submit_discard_endio;
 		bio->bi_opf |= flag;

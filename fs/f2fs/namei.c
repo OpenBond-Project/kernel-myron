@@ -597,6 +597,23 @@ static int f2fs_unlink(struct inode *dir, struct dentry *dentry)
 	f2fs_delete_entry(de, page, dir, inode);
 	f2fs_unlock_op(sbi, &lc);
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	if (is_inode_flag_set(inode, FI_VIP_FILE)) {
+		struct f2fs_vip_manager *vip = &NM_I(sbi)->vip;
+
+		if (vip->enabled && vip->sorted) {
+			int ret = f2fs_vip_remove(sbi, inode->i_ino);
+
+			if (ret == -ENOENT)
+				f2fs_warn(sbi, "VIP: ino=%lu flag set but not in array", inode->i_ino);
+			else if (ret)
+				f2fs_warn(sbi, "VIP: failed to remove ino=%lu: %d", inode->i_ino, ret);
+			else
+				clear_inode_flag(inode, FI_VIP_FILE);
+		}
+	}
+#endif
+
 	/* VFS negative dentries are incompatible with Encoding and
 	 * Case-insensitiveness. Eventually we'll want avoid
 	 * invalidating the dentries here, alongside with returning the

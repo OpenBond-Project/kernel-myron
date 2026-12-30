@@ -1523,3 +1523,17 @@ endif # SCSI_LOWLEVEL
 source "drivers/scsi/device_handler/Kconfig"
 
 endmenu
+
+config SCSI_DISCARD
+	bool "Xiaomi SCSI discard support"
+	default y
+	help
+	  Enable Xiaomi extended SCSI discard handling. The UFS vendor
+	  driver consumes this option for its fast-discard implementation.
+
+config SCSI_FASTDISCARD
+	bool "Xiaomi SCSI fast discard support"
+	default y
+	help
+	  Enable Xiaomi fast-discard support for UFS/SCSI storage. Runtime
+	  controls are provided by the prebuilt ufs_qcom driver module.

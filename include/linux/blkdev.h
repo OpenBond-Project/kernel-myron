@@ -1866,4 +1866,25 @@ static inline bool bdev_can_atomic_write(struct block_device *bdev)
 
 #define DEFINE_IO_COMP_BATCH(name)	struct io_comp_batch name = { }
 
+
+struct xiaomi_exlim_sfi {
+	unsigned long sfi_queue_flags;
+	unsigned int sfi_tag_limit_threshold;
+};
+
+struct queue_xiaomi_extra_limit {
+	struct xiaomi_exlim_sfi *sfi_limit;
+};
+
+#define BLK_FEAT_HYBRID	((__force blk_features_t)(1u << 31))
+
+static inline bool blk_queue_hybrid_capable(struct request_queue *q)
+{
+	return q && (q->limits.features & BLK_FEAT_HYBRID);
+}
+
+struct queue_xiaomi_extra_limit *blk_alloc_queue_xiaomi_extra_limit(void);
+long __blkdev_query_disk(struct block_device *bdev, unsigned int cmd,
+			 unsigned long arg);
+
 #endif /* _LINUX_BLKDEV_H */

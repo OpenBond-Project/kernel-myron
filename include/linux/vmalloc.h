@@ -262,6 +262,16 @@ int vm_area_map_pages(struct vm_struct *area, unsigned long start,
 void vm_area_unmap_pages(struct vm_struct *area, unsigned long start,
 			 unsigned long end);
 void vunmap_range(unsigned long addr, unsigned long end);
+
+struct vm_struct *__get_vm_area_node(unsigned long size, unsigned long align,
+		unsigned long shift, unsigned long flags,
+		unsigned long start, unsigned long end, int node,
+		gfp_t gfp_mask, const void *caller);
+int vmalloc_map_page_atomic(struct vm_struct *area, unsigned int index,
+			    struct page *page);
+void vfree_vm_area(struct vm_struct *area);
+void vfree_vm_area_atomic(struct vm_struct *area);
+unsigned int __vm_area_get_allcated_pages(struct vm_struct *area);
 static inline void set_vm_flush_reset_perms(void *addr)
 {
 	struct vm_struct *vm = find_vm_area(addr);

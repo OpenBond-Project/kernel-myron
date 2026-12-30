@@ -91,17 +91,29 @@ void tcp_rate_skb_delivered(struct sock *sk, struct sk_buff *skb,
 	if (!rs->prior_delivered ||
 	    tcp_skb_sent_after(tx_tstamp, tp->first_tx_mstamp,
 			       scb->end_seq, rs->last_end_seq)) {
+		{
+			struct bbr3 *b = bbr3_ctx_if_active(sk);
+
+			if (b)
+				b->bbr_lost = scb->tx.lost;
+		}
 		rs->prior_delivered_ce  = scb->tx.delivered_ce;
 		rs->prior_delivered  = scb->tx.delivered;
 		rs->prior_mstamp     = scb->tx.delivered_mstamp;
 		rs->is_app_limited   = scb->tx.is_app_limited;
 		rs->is_retrans	     = scb->sacked & TCPCB_RETRANS;
+		{
+			struct bbr3 *b = bbr3_ctx_if_active(sk);
+
+			if (b)
+				b->bbr_tx_in_flight = scb->tx.in_flight;
+		}
 		rs->last_end_seq     = scb->end_seq;
 
 		/* Record send time of most recently ACKed packet: */
 		tp->first_tx_mstamp  = tx_tstamp;
 		/* Find the duration of the "send phase" of this window: */
-		rs->interval_us = tcp_stamp_us_delta(tp->first_tx_mstamp,
+		rs->interval_us = tcp_stamp32_us_delta((u32)tp->first_tx_mstamp,
 						     scb->tx.first_tx_mstamp);
 
 	}
@@ -144,6 +156,12 @@ void tcp_rate_gen(struct sock *sk, u32 delivered, u32 lost,
 		return;
 	}
 	rs->delivered   = tp->delivered - rs->prior_delivered;
+	{
+		struct bbr3 *b = bbr3_ctx_if_active(sk);
+
+		if (b)
+			b->bbr_lost = tp->lost - b->bbr_lost;
+	}
 
 	rs->delivered_ce = tp->delivered_ce - rs->prior_delivered_ce;
 	/* delivered_ce occupies less than 32 bits in the skb control block */

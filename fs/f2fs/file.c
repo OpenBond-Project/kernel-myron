@@ -100,6 +100,9 @@ static vm_fault_t f2fs_vm_page_mkwrite(struct vm_fault *vmf)
 		err = -ENOSPC;
 		goto out;
 	}
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	f2fs_inode_set_task_flag(sbi, inode);
+#endif
 
 	err = f2fs_convert_inline_inode(inode);
 	if (err)
@@ -1991,6 +1994,9 @@ static long f2fs_fallocate(struct file *file, int mode,
 		return -ENOSPC;
 	if (!f2fs_is_compress_backend_ready(inode) || IS_DEVICE_ALIASING(inode))
 		return -EOPNOTSUPP;
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	f2fs_inode_set_task_flag(F2FS_I_SB(inode), inode);
+#endif
 
 	/* f2fs only support ->fallocate for regular file */
 	if (!S_ISREG(inode->i_mode))
@@ -2048,6 +2054,8 @@ static long f2fs_fallocate(struct file *file, int mode,
 		f2fs_mark_inode_dirty_sync(inode, false);
 		f2fs_update_time(F2FS_I_SB(inode), REQ_TIME);
 	}
+	if (ret == -EAGAIN)
+		f2fs_report_fault(REPORT_FAULT_OTHER, __LINE__);
 
 out:
 	inode_unlock(inode);
@@ -4643,6 +4651,34 @@ out:
 	return ret;
 }
 
+#ifdef CONFIG_F2FS_VIP_FILE
+static int f2fs_ioc_set_vip_file(struct file *filp, unsigned long arg)
+{
+	struct inode *inode = file_inode(filp);
+	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
+	struct f2fs_vip_manager *vip = &NM_I(sbi)->vip;
+	__u32 vip_enable;
+	int ret;
+
+	if (!S_ISREG(inode->i_mode))
+		return -EINVAL;
+	if (copy_from_user(&vip_enable, (void __user *)arg, sizeof(vip_enable)))
+		return -EFAULT;
+	if (!vip->enabled || !vip->sorted || !vip->unsorted)
+		return -EOPNOTSUPP;
+	if (vip_enable) {
+		ret = f2fs_vip_insert(sbi, inode->i_ino);
+		if (!ret)
+			set_inode_flag(inode, FI_VIP_FILE);
+	} else {
+		ret = f2fs_vip_remove(sbi, inode->i_ino);
+		if (!ret)
+			clear_inode_flag(inode, FI_VIP_FILE);
+	}
+	return ret;
+}
+#endif
+
 static long __f2fs_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 {
 	switch (cmd) {
@@ -4733,6 +4769,10 @@ static long __f2fs_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		return f2fs_ioc_get_dev_alias_file(filp, arg);
 	case F2FS_IOC_IO_PRIO:
 		return f2fs_ioc_io_prio(filp, arg);
+#ifdef CONFIG_F2FS_VIP_FILE
+	case F2FS_IOC_SET_VIP_FILE:
+		return f2fs_ioc_set_vip_file(filp, arg);
+#endif
 	default:
 		return -ENOTTY;
 	}
@@ -5239,6 +5279,9 @@ static ssize_t f2fs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 		ret = -EIO;
 		goto out;
 	}
+#ifdef CONFIG_F2FS_FS_HYBRID_UFS
+	f2fs_inode_set_task_flag(F2FS_I_SB(inode), inode);
+#endif
 
 	if (iocb->ki_flags & IOCB_DONTCACHE) {
 		ret = -EOPNOTSUPP;

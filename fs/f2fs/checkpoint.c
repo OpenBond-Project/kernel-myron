@@ -24,6 +24,7 @@
 #include "iostat.h"
 #include <trace/events/f2fs.h>
 #include <trace/hooks/fs.h>
+#include <trace/hooks/health_report.h>
 
 static inline void get_lock_elapsed_time(struct f2fs_time_stat *ts)
 {
@@ -237,17 +238,23 @@ void _trace_android_rvh_f2fs_down_read(wait_queue_head_t *read_waiters,
 }
 EXPORT_SYMBOL_GPL(_trace_android_rvh_f2fs_down_read);
 
-void f2fs_fault_report(struct super_block *sb, unsigned int err_code,
-			const char *func, unsigned int data)
+#ifdef CONFIG_F2FS_FAULT_REPORT
+u8 fault_report_enable;
+
+void f2fs_fault_report(unsigned int err_code, const char *func,
+		       unsigned int key_value, unsigned long *entries,
+		       unsigned int nr_entries)
 {
-	trace_f2fs_fault_report(sb, err_code, func, data);
+	trace_android_vh_health_report(err_code, func, key_value,
+				       entries, nr_entries);
 }
+#endif
 
 void f2fs_stop_checkpoint(struct f2fs_sb_info *sbi, bool end_io,
 						unsigned char reason)
 {
 	if (reason != STOP_CP_REASON_SHUTDOWN)
-		f2fs_fault_report(sbi->sb, REPORT_FAULT_STOP_CP, __func__, reason);
+		f2fs_report_fault(REPORT_FAULT_STOP_CP, reason);
 
 	f2fs_build_fault_attr(sbi, 0, 0, FAULT_ALL);
 	if (!end_io)

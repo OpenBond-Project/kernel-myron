@@ -45,6 +45,7 @@
 #include <linux/fs.h>
 #include <linux/mm.h>
 #include <linux/mm_inline.h>
+#include <linux/vmstat.h>
 #include <linux/memblock.h>
 #include <linux/nsproxy.h>
 #include <linux/capability.h>
@@ -210,10 +211,156 @@ static inline void free_task_struct(struct task_struct *tsk)
 #define NR_CACHED_STACKS 2
 static DEFINE_PER_CPU(struct vm_struct *, cached_stacks[NR_CACHED_STACKS]);
 
-struct vm_stack {
-	struct rcu_head rcu;
-	struct vm_struct *stack_vm_area;
+struct vmap_stack_page_pool {
+	int nr_available;
+	unsigned int fill_state;
+	struct list_head cached;
 };
+
+static DEFINE_PER_CPU(struct vmap_stack_page_pool, vmap_stack_pg_pool);
+int vmap_stack_init_page_number = 4;
+
+int vmap_stack_fill_page_pool(struct vmap_stack_page_pool *pool)
+{
+	LIST_HEAD(pages);
+	int nr = 0;
+
+	while (nr < 16) {
+		struct page *page = alloc_pages(GFP_ATOMIC | __GFP_ZERO, 0);
+
+		if (!page) {
+			pr_info("\0014%s nomem %d pages\n", __func__, nr);
+			break;
+		}
+		list_add(&page->lru, &pages);
+		nr++;
+	}
+	list_splice(&pages, &pool->cached);
+	pool->nr_available += nr;
+	return nr ? 0 : -ENOMEM;
+}
+
+void vmap_stack_check_page_pool(int cpu_input)
+{
+	struct vmap_stack_page_pool *pool;
+	unsigned long flags;
+	int cpu;
+
+	preempt_disable();
+	local_irq_save(flags);
+	cpu = smp_processor_id();
+	if (cpu != cpu_input) {
+		pr_warn("\0014vmap_stack cpu input %d self %d\n", cpu_input, cpu);
+		goto out;
+	}
+	if (cpu_input < 0 || cpu_input >= nr_cpu_ids)
+		goto out;
+	pool = per_cpu_ptr(&vmap_stack_pg_pool, cpu_input);
+	if (READ_ONCE(pool->fill_state) == 1) {
+		WRITE_ONCE(pool->fill_state, 3);
+		vmap_stack_fill_page_pool(pool);
+		WRITE_ONCE(pool->fill_state, 0);
+	}
+out:
+	local_irq_restore(flags);
+	preempt_enable();
+}
+
+unsigned long vmap_stack_not_used(struct task_struct *tsk)
+{
+	struct vm_struct *area = tsk->stack_vm_area;
+	unsigned long *stack = tsk->stack;
+	unsigned int i;
+	unsigned long off;
+
+	if (!area || !stack)
+		return 0;
+	for (i = 0; i < area->nr_pages; i++) {
+		if (!area->pages[i])
+			continue;
+		for (off = 0; off < PAGE_SIZE; off += sizeof(unsigned long)) {
+			if (*(unsigned long *)((char *)stack +
+					       ((unsigned long)i << PAGE_SHIFT) + off))
+				return ((unsigned long)i << PAGE_SHIFT) + off;
+		}
+	}
+	return THREAD_SIZE;
+}
+
+int vmap_stack_alloc_page_atomic(struct task_struct *tsk, unsigned long addr)
+{
+	struct vm_struct *area = tsk->stack_vm_area;
+	struct vmap_stack_page_pool *pool;
+	struct page *page = NULL;
+	unsigned long page_idx;
+	unsigned long flags;
+	int ret;
+
+	if (!area || !tsk->stack)
+		return -EINVAL;
+	page_idx = (addr - (unsigned long)tsk->stack) >> PAGE_SHIFT;
+	if (page_idx >= area->nr_pages)
+		return -EINVAL;
+
+	preempt_disable();
+	local_irq_save(flags);
+	pool = per_cpu_ptr(&vmap_stack_pg_pool, smp_processor_id());
+	if (pool->nr_available > 0) {
+		struct page *p = list_first_entry_or_null(&pool->cached,
+							  struct page, lru);
+		if (p) {
+			list_del_init(&p->lru);
+			pool->nr_available--;
+			if (pool->nr_available <= 7)
+				pool->fill_state |= 1;
+			page = p;
+		}
+	}
+	local_irq_restore(flags);
+	preempt_enable();
+
+	if (!page) {
+		page = alloc_pages(GFP_ATOMIC | __GFP_ZERO, 0);
+		if (!page) {
+			pr_info("\0013%s page[%lu] for 0x%lx nomem\n",
+				__func__, page_idx, addr);
+			return -ENOMEM;
+		}
+	}
+
+	ret = vmalloc_map_page_atomic(area, page_idx, page);
+	if (ret) {
+		pr_info("\0013%s page[%lu] for 0x%lx ret %d\n",
+			__func__, page_idx, addr, ret);
+		__free_page(page);
+		return ret;
+	}
+
+	local_irq_save(flags);
+	__mod_node_page_state(page_pgdat(page), NR_KERNEL_STACK_KB,
+			      PAGE_SIZE / 1024);
+	local_irq_restore(flags);
+	return 0;
+}
+
+static int __init vmap_stack_page_pool_init(void)
+{
+	int cpu;
+
+	if (vmap_stack_init_page_number == 4)
+		return 0;
+
+	for_each_online_cpu(cpu) {
+		struct vmap_stack_page_pool *pool =
+			per_cpu_ptr(&vmap_stack_pg_pool, cpu);
+
+		pool->nr_available = 0;
+		pool->fill_state = 1;
+		INIT_LIST_HEAD(&pool->cached);
+	}
+	return 0;
+}
+late_initcall(vmap_stack_page_pool_init);
 
 static bool try_release_thread_stack_to_cache(struct vm_struct *vm)
 {
@@ -228,24 +375,6 @@ static bool try_release_thread_stack_to_cache(struct vm_struct *vm)
 	return false;
 }
 
-static void thread_stack_free_rcu(struct rcu_head *rh)
-{
-	struct vm_stack *vm_stack = container_of(rh, struct vm_stack, rcu);
-
-	if (try_release_thread_stack_to_cache(vm_stack->stack_vm_area))
-		return;
-
-	vfree(vm_stack);
-}
-
-static void thread_stack_delayed_free(struct task_struct *tsk)
-{
-	struct vm_stack *vm_stack = tsk->stack;
-
-	vm_stack->stack_vm_area = tsk->stack_vm_area;
-	call_rcu(&vm_stack->rcu, thread_stack_free_rcu);
-}
-
 static int free_vm_stack_cache(unsigned int cpu)
 {
 	struct vm_struct **cached_vm_stacks = per_cpu_ptr(cached_stacks, cpu);
@@ -257,7 +386,7 @@ static int free_vm_stack_cache(unsigned int cpu)
 		if (!vm_stack)
 			continue;
 
-		vfree(vm_stack->addr);
+		vfree_vm_area(vm_stack);
 		cached_vm_stacks[i] = NULL;
 	}
 
@@ -266,49 +395,138 @@ static int free_vm_stack_cache(unsigned int cpu)
 
 static int memcg_charge_kernel_stack(struct vm_struct *vm)
 {
-	int i;
-	int ret;
-	int nr_charged = 0;
+	int i, ret;
 
 	BUG_ON(vm->nr_pages != THREAD_SIZE / PAGE_SIZE);
 
 	for (i = 0; i < THREAD_SIZE / PAGE_SIZE; i++) {
+		if (!vm->pages[i])
+			continue;
 		ret = memcg_kmem_charge_page(vm->pages[i], GFP_KERNEL, 0);
-		if (ret)
-			goto err;
-		nr_charged++;
+		if (ret) {
+			while (--i >= 0) {
+				if (vm->pages[i])
+					memcg_kmem_uncharge_page(vm->pages[i], 0);
+			}
+			return ret;
+		}
 	}
 	return 0;
-err:
-	for (i = 0; i < nr_charged; i++)
-		memcg_kmem_uncharge_page(vm->pages[i], 0);
-	return ret;
+}
+
+static struct vm_struct *vmap_stack_alloc_vm_area(int node)
+{
+	struct vm_struct *area;
+	unsigned int nr_pages = THREAD_SIZE / PAGE_SIZE;
+	unsigned int init_nr, i, start;
+	int ret;
+
+	area = __get_vm_area_node(THREAD_SIZE, THREAD_ALIGN, PAGE_SHIFT,
+				  VM_SPARSE, VMALLOC_START, VMALLOC_END,
+				  node, GFP_KERNEL,
+				  __builtin_return_address(0));
+	if (!area)
+		return NULL;
+
+	area->nr_pages = nr_pages;
+	area->pages = kcalloc(nr_pages, sizeof(struct page *), GFP_KERNEL);
+	if (!area->pages) {
+		area->nr_pages = 0;
+		free_vm_area(area);
+		return NULL;
+	}
+
+	init_nr = vmap_stack_init_page_number;
+	if (init_nr < 1)
+		init_nr = 1;
+	if (init_nr > nr_pages)
+		init_nr = nr_pages;
+
+	/*
+	 * Sparse stack layout: map the bottom page (index 0, the overflow /
+	 * STACK_END_MAGIC landing page) plus the top (init_nr - 1) pages
+	 * (which contain pt_regs and the initial stack) up front. Middle
+	 * pages are lazily populated by vmap_stack_alloc_page_atomic().
+	 */
+	start = nr_pages - (init_nr - 1);
+	if (init_nr == 1)
+		start = nr_pages;
+
+	area->pages[0] = alloc_pages_node(node, GFP_KERNEL | __GFP_ZERO, 0);
+	if (!area->pages[0])
+		goto fail_area;
+
+	for (i = start; i < nr_pages; i++) {
+		struct page *page = alloc_pages_node(node,
+						     GFP_KERNEL | __GFP_ZERO, 0);
+
+		if (!page) {
+			while (i-- > start)
+				__free_page(area->pages[i]);
+			__free_page(area->pages[0]);
+			area->pages[0] = NULL;
+			goto fail_area;
+		}
+		area->pages[i] = page;
+	}
+
+	ret = vm_area_map_pages(area, (unsigned long)area->addr,
+				(unsigned long)area->addr + PAGE_SIZE,
+				&area->pages[0]);
+	if (ret)
+		goto fail_unmap;
+
+	if (start < nr_pages) {
+		ret = vm_area_map_pages(area,
+				(unsigned long)area->addr +
+					((unsigned long)start << PAGE_SHIFT),
+				(unsigned long)area->addr + THREAD_SIZE,
+				&area->pages[start]);
+		if (ret)
+			goto fail_unmap;
+	}
+	return area;
+
+fail_unmap:
+	vm_area_unmap_pages(area, (unsigned long)area->addr,
+			    (unsigned long)area->addr + THREAD_SIZE);
+	for (i = 0; i < nr_pages; i++) {
+		if (area->pages[i]) {
+			__free_page(area->pages[i]);
+			area->pages[i] = NULL;
+		}
+	}
+fail_area:
+	kvfree(area->pages);
+	area->pages = NULL;
+	area->nr_pages = 0;
+	free_vm_area(area);
+	return NULL;
 }
 
 static int alloc_thread_stack_node(struct task_struct *tsk, int node)
 {
-	struct vm_struct *vm;
+	struct vm_struct *s;
 	void *stack;
-	int i;
+	int i, j;
 
 	for (i = 0; i < NR_CACHED_STACKS; i++) {
-		struct vm_struct *s;
-
 		s = this_cpu_xchg(cached_stacks[i], NULL);
-
 		if (!s)
 			continue;
 
-		/* Reset stack metadata. */
 		kasan_unpoison_range(s->addr, THREAD_SIZE);
-
 		stack = kasan_reset_tag(s->addr);
 
-		/* Clear stale pointers from reused stack. */
-		memset(stack, 0, THREAD_SIZE);
+		for (j = 0; j < THREAD_SIZE / PAGE_SIZE; j++) {
+			if (s->pages[j])
+				memset((char *)stack +
+				       ((unsigned long)j << PAGE_SHIFT),
+				       0, PAGE_SIZE);
+		}
 
 		if (memcg_charge_kernel_stack(s)) {
-			vfree(s->addr);
+			vfree_vm_area(s);
 			return -ENOMEM;
 		}
 
@@ -317,39 +535,30 @@ static int alloc_thread_stack_node(struct task_struct *tsk, int node)
 		return 0;
 	}
 
-	/*
-	 * Allocated stacks are cached and later reused by new threads,
-	 * so memcg accounting is performed manually on assigning/releasing
-	 * stacks to tasks. Drop __GFP_ACCOUNT.
-	 */
-	stack = __vmalloc_node_range(THREAD_SIZE, THREAD_ALIGN,
-				     VMALLOC_START, VMALLOC_END,
-				     THREADINFO_GFP & ~__GFP_ACCOUNT,
-				     PAGE_KERNEL,
-				     0, node, __builtin_return_address(0));
-	if (!stack)
+	s = vmap_stack_alloc_vm_area(node);
+	if (!s)
 		return -ENOMEM;
 
-	vm = find_vm_area(stack);
-	if (memcg_charge_kernel_stack(vm)) {
-		vfree(stack);
+	if (memcg_charge_kernel_stack(s)) {
+		vfree_vm_area(s);
 		return -ENOMEM;
 	}
-	/*
-	 * We can't call find_vm_area() in interrupt context, and
-	 * free_thread_stack() can be called in interrupt context,
-	 * so cache the vm_struct.
-	 */
-	tsk->stack_vm_area = vm;
-	stack = kasan_reset_tag(stack);
-	tsk->stack = stack;
+
+	tsk->stack_vm_area = s;
+	tsk->stack = kasan_reset_tag(s->addr);
 	return 0;
 }
 
 static void free_thread_stack(struct task_struct *tsk)
 {
-	if (!try_release_thread_stack_to_cache(tsk->stack_vm_area))
-		thread_stack_delayed_free(tsk);
+	struct vm_struct *area = tsk->stack_vm_area;
+
+	if (area) {
+		if (__vm_area_get_allcated_pages(area) >
+				(unsigned int)vmap_stack_init_page_number ||
+		    !try_release_thread_stack_to_cache(area))
+			vfree_vm_area_atomic(area);
+	}
 
 	tsk->stack = NULL;
 	tsk->stack_vm_area = NULL;
@@ -530,8 +739,9 @@ static void account_kernel_stack(struct task_struct *tsk, int account)
 		int i;
 
 		for (i = 0; i < THREAD_SIZE / PAGE_SIZE; i++)
-			mod_lruvec_page_state(vm->pages[i], NR_KERNEL_STACK_KB,
-					      account * (PAGE_SIZE / 1024));
+			if (vm->pages[i])
+				mod_lruvec_page_state(vm->pages[i], NR_KERNEL_STACK_KB,
+						      account * (PAGE_SIZE / 1024));
 	} else {
 		void *stack = task_stack_page(tsk);
 
@@ -551,7 +761,8 @@ void exit_task_stack_account(struct task_struct *tsk)
 
 		vm = task_stack_vm_area(tsk);
 		for (i = 0; i < THREAD_SIZE / PAGE_SIZE; i++)
-			memcg_kmem_uncharge_page(vm->pages[i], 0);
+			if (vm->pages[i])
+				memcg_kmem_uncharge_page(vm->pages[i], 0);
 	}
 }
 
@@ -1100,10 +1311,18 @@ int __weak arch_dup_task_struct(struct task_struct *dst,
 
 void set_task_stack_end_magic(struct task_struct *tsk)
 {
+#ifdef CONFIG_XIAOMI_ALLOC_STACK_PAGE
+	/* Sparse vmap stacks keep low pages unmapped until used by the owner.
+	 * STACK_END_MAGIC is redundant with the vmap guard page, and writing it
+	 * here would fault in the parent context on an unmapped child stack page.
+	 */
+	return;
+#else
 	unsigned long *stackend;
 
 	stackend = end_of_stack(tsk);
 	*stackend = STACK_END_MAGIC;	/* for overflow detection */
+#endif
 }
 
 static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
