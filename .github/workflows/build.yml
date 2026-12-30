@@ -32,7 +32,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bc bison flex gcc libssl-dev libelf-dev libdw-dev cpio kmod \
             dwarves lz4 zstd zip unzip rsync python3 xz-utils \
-            ca-certificates curl gnupg
+            ca-certificates curl gnupg cmake pkg-config libbpf-dev \
+            zlib1g-dev libbz2-dev liblzma-dev libzstd-dev
           # LLVM 19 is not in Ubuntu 24.04's default repositories.
           curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
             | sudo gpg --dearmor -o /etc/apt/keyrings/llvm.gpg
@@ -41,6 +42,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang-19 lld-19 llvm-19 libclang-19-dev
+
+      - name: Build pahole v1.31
+        run: |
+          set -euo pipefail
+          # Ubuntu 24.04's packaged pahole is too old to encode valid BTF for
+          # this 6.12 kernel (resolve_btfids fails with "Invalid argument").
+          curl -fsSL -o /tmp/dwarves-1.31.tar.gz \
+            https://codeload.github.com/acmel/dwarves/tar.gz/refs/tags/v1.31
+          tar -xzf /tmp/dwarves-1.31.tar.gz -C /tmp
+          cmake -S /tmp/dwarves-1.31 -B /tmp/dwarves-1.31/build \
+            -DCMAKE_BUILD_TYPE=Release -DLIBBPF_EMBEDDED=OFF
+          cmake --build /tmp/dwarves-1.31/build -j"$(nproc)" --target pahole
+          sudo install -m 0755 /tmp/dwarves-1.31/build/pahole /usr/local/bin/pahole
+          pahole --version
 
       - name: Setup Rust 1.82 and bindgen 0.69.5
         run: |

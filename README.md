@@ -79,7 +79,8 @@ existing boot image. Always keep a stock boot backup the first time you flash.
 - Ubuntu 24.04 (or comparable) x86_64 host
 - `clang-19`, `lld-19`, `llvm-19`, `libclang-19-dev`
 - `rustc` **1.82.0** (with `rust-src`), `cargo`, `bindgen-cli` **0.69.5**
-- `make`, `bc`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `libdw-dev`, `cpio`, `kmod`, `dwarves`, `lz4`, `zstd`, `zip`, `unzip`, `rsync`
+- `make`, `bc`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `libdw-dev`, `cpio`, `kmod`, `lz4`, `zstd`, `zip`, `unzip`, `rsync`
+- `pahole` **1.31+** (older distro versions can fail BTF encoding for this kernel; build from [dwarves v1.31](https://github.com/acmel/dwarves); CMake needs `libbpf-dev`, `zlib1g-dev`, `pkg-config`)
 
 ### Build commands
 
@@ -116,7 +117,7 @@ removes `CONFIG_ASHMEM`; Android's `system_server` then fails at boot with
 `.github/workflows/build.yml` runs on pushes to `main`, pull requests, manual dispatches and `v*`
 tags:
 
-- installs LLVM 19 and Rust 1.82 + bindgen 0.69.5 on Ubuntu 24.04;
+- installs LLVM 19, Rust 1.82 + bindgen 0.69.5, and builds pahole v1.31 on Ubuntu 24.04;
 - configures and builds the kernel `Image`;
 - verifies `CONFIG_RUST`, `CONFIG_ASHMEM` and `CONFIG_HYBRIDMOUNT`;
 - uploads `Image`, `System.map`, `vmlinux.symvers`, `config`, `myron_defconfig` and `SHA256SUMS` as

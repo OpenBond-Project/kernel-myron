@@ -74,7 +74,8 @@ AnyKernel3 zip；`rakkashin/repack_boot.py` 是上游用于刷新现有 boot 镜
 - Ubuntu 24.04（或相近版本）x86_64 主机
 - `clang-19`、`lld-19`、`llvm-19`、`libclang-19-dev`
 - `rustc` **1.82.0**（含 `rust-src`）、`cargo`、`bindgen-cli` **0.69.5**
-- `make`、`bc`、`bison`、`flex`、`libssl-dev`、`libelf-dev`、`libdw-dev`、`cpio`、`kmod`、`dwarves`、`lz4`、`zstd`、`zip`、`unzip`、`rsync`
+- `make`、`bc`、`bison`、`flex`、`libssl-dev`、`libelf-dev`、`libdw-dev`、`cpio`、`kmod`、`lz4`、`zstd`、`zip`、`unzip`、`rsync`
+- `pahole` **1.31+**（较旧的发行版版本可能导致本内核的 BTF 编码失败；请从 [dwarves v1.31](https://github.com/acmel/dwarves) 构建，CMake 需要 `libbpf-dev`、`zlib1g-dev`、`pkg-config`）
 
 ### 构建命令
 
@@ -109,7 +110,7 @@ CI 在生成配置后会检查这两个选项。
 
 `.github/workflows/build.yml` 会在推送到 `main`、Pull Request、手动触发以及 `v*` tag 时运行：
 
-- 在 Ubuntu 24.04 上安装 LLVM 19、Rust 1.82 与 bindgen 0.69.5；
+- 在 Ubuntu 24.04 上安装 LLVM 19、Rust 1.82、bindgen 0.69.5，并构建 pahole v1.31；
 - 配置并构建内核 `Image`；
 - 检查 `CONFIG_RUST`、`CONFIG_ASHMEM` 与 `CONFIG_HYBRIDMOUNT`；
 - 上传 `Image`、`System.map`、`vmlinux.symvers`、`config`、`myron_defconfig` 与 `SHA256SUMS`

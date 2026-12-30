@@ -81,7 +81,8 @@ AnyKernel3 zip のパッケージ手順があります。`rakkashin/repack_boot.
 - Ubuntu 24.04（または同等）の x86_64 ホスト
 - `clang-19`、`lld-19`、`llvm-19`、`libclang-19-dev`
 - `rustc` **1.82.0**（`rust-src` を含む）、`cargo`、`bindgen-cli` **0.69.5**
-- `make`、`bc`、`bison`、`flex`、`libssl-dev`、`libelf-dev`、`libdw-dev`、`cpio`、`kmod`、`dwarves`、`lz4`、`zstd`、`zip`、`unzip`、`rsync`
+- `make`、`bc`、`bison`、`flex`、`libssl-dev`、`libelf-dev`、`libdw-dev`、`cpio`、`kmod`、`lz4`、`zstd`、`zip`、`unzip`、`rsync`
+- `pahole` **1.31+**（古いディストリビューション版ではこのカーネルの BTF エンコードに失敗することがあります。[dwarves v1.31](https://github.com/acmel/dwarves) からビルドしてください。CMake には `libbpf-dev`、`zlib1g-dev`、`pkg-config` が必要です）
 
 ### ビルドコマンド
 
@@ -119,7 +120,7 @@ CI は設定生成後にこの 2 つのオプションを検査します。
 `.github/workflows/build.yml` は `main` への push、Pull Request、手動実行、および `v*` タグで
 実行されます:
 
-- Ubuntu 24.04 に LLVM 19、Rust 1.82、bindgen 0.69.5 をインストール；
+- Ubuntu 24.04 に LLVM 19、Rust 1.82、bindgen 0.69.5 をインストールし、pahole v1.31 をビルド；
 - カーネル `Image` を設定・ビルド；
 - `CONFIG_RUST`、`CONFIG_ASHMEM`、`CONFIG_HYBRIDMOUNT` を検証；
 - `Image`、`System.map`、`vmlinux.symvers`、`config`、`myron_defconfig`、`SHA256SUMS` を
